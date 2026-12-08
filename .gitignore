@@ -1,0 +1,17 @@
+node_modules
+.cache
+build
+.react-router
+public/build
+.env
+.env.*
+!.env.example
+prisma/*.sqlite
+prisma/*.sqlite-journal
+.shopify
+.superpowers
+coverage
+playwright-report
+test-results
+*.tsbuildinfo
+.DS_Store

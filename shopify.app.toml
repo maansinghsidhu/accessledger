@@ -1,0 +1,53 @@
+# AccessLedger Shopify App Configuration
+# https://shopify.dev/docs/apps/tools/cli/configuration
+
+name = "AccessLedger"
+application_url = "https://accessledger-663985572040.us-central1.run.app"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+
+[access_scopes]
+# Strict minimal scopes: zero read_orders, zero read_customers, zero write_themes
+scopes = "read_products,write_products,read_themes,read_content"
+
+[auth]
+redirect_urls = [
+  "https://accessledger-663985572040.us-central1.run.app/auth/callback",
+  "https://accessledger-663985572040.us-central1.run.app/auth/shopify/callback",
+  "https://accessledger-663985572040.us-central1.run.app/api/auth/callback"
+]
+
+[app_proxy]
+url = "https://accessledger-663985572040.us-central1.run.app/apps/accessledger"
+subpath = "accessledger"
+prefix = "apps"
+
+[webhooks]
+api_version = "2026-10"
+
+  # Mandatory GDPR compliance webhooks
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "/webhooks/compliance"
+
+  # Operational drift-guard webhooks
+  [[webhooks.subscriptions]]
+  topics = [ "products/create", "products/update" ]
+  uri = "/webhooks/products"
+
+  [[webhooks.subscriptions]]
+  topics = [ "themes/publish" ]
+  uri = "/webhooks/themes"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app_subscriptions/update" ]
+  uri = "/webhooks/app_subscriptions/update"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "/webhooks/app/uninstalled"
+
+[pos]
+embedded = false

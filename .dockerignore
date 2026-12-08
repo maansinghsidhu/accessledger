@@ -1,0 +1,12 @@
+node_modules
+build
+.react-router
+.git
+.env
+.env.*
+prisma/*.sqlite*
+tests
+coverage
+.shopify
+.superpowers
+docs/assets

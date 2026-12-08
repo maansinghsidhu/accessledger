@@ -1,0 +1,52 @@
+{
+  "sourceRepo": "https://github.com/Shopify/dawn",
+  "branch": "main",
+  "fetchedAt": "2026-12-08T00:03:27.971Z",
+  "files": [
+    {
+      "path": "layout/theme.liquid",
+      "bytes": 22743,
+      "sha256": "e4031baede898d36ea61915ffd0b4f35fbd902f8c39a0a58495935d90062e22e"
+    },
+    {
+      "path": "sections/header.liquid",
+      "bytes": 23966,
+      "sha256": "90f2795204f2ed58a09380cae361ac9a6ec49580b456cbad72aef1612cf72f2d"
+    },
+    {
+      "path": "sections/main-product.liquid",
+      "bytes": 101848,
+      "sha256": "4509006f27b25ecb30102622eaf168d7f6be3c93339a5ae1f934c6291e58def3"
+    },
+    {
+      "path": "sections/cart-drawer.liquid",
+      "bytes": 29,
+      "sha256": "6f67a1512ab787f9e97f8841ade65fa4c82691c47869d12b27edc55d58342e3a"
+    },
+    {
+      "path": "sections/slideshow.liquid",
+      "bytes": 22125,
+      "sha256": "2d963e01f6dcb1e052e649d343f3885e7f7d3f5996a31a0166f73b886e9482c8"
+    },
+    {
+      "path": "snippets/card-product.liquid",
+      "bytes": 36297,
+      "sha256": "a62e059c2338f224aef46d6b023601ec488c2891244f0979199d7434231f7152"
+    },
+    {
+      "path": "snippets/cart-drawer.liquid",
+      "bytes": 30337,
+      "sha256": "217c5176efba17f271c4155a8bdf44e923088463719dc48d57e48cd5d0e5efb6"
+    },
+    {
+      "path": "assets/base.css",
+      "bytes": 81445,
+      "sha256": "fd0fd91c6abb20ad5488e2d14cbad3616a82ba2dbee92d43668bee8d7b2ddb7f"
+    },
+    {
+      "path": "config/settings_data.json",
+      "bytes": 6529,
+      "sha256": "9e6a797baa3c1e09ed69100b62cadf91249edcbf45b986277316047698150a62"
+    }
+  ]
+}

@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+
+  @@index([shop])
+}
+
+model ShopSettings {
+  shop                        String    @id
+  companyLegalName            String?
+  accessibilityContactEmail   String?
+  accessibilityContactUrl     String?
+  eaaResponseSlaDays          Int       @default(14)
+  defaultLocale               String    @default("en")
+  enabledStatementLocalesJson String    @default("[\"bg\",\"cs\",\"da\",\"de\",\"el\",\"en\",\"es\",\"et\",\"fi\",\"fr\",\"ga\",\"hr\",\"hu\",\"it\",\"lt\",\"lv\",\"mt\",\"nl\",\"pl\",\"pt\",\"ro\",\"sk\",\"sl\",\"sv\"]")
+  sealThemeTone               String    @default("EMERALD")
+  sealEnabled                 Boolean   @default(true)
+  verifiedDomainsJson         String    @default("[]")
+  activeThemeId               String?
+  activeThemeName             String?
+  driftWebhookUrl             String?
+  planTier                    String    @default("FREE")
+  billingSubscriptionId       String?
+  aiUsageMonth                String?
+  aiAltWritesUsed             Int       @default(0)
+  aiPatchesUsed               Int       @default(0)
+  freeSampleAltWritesUsed     Int       @default(0)
+  latestOverallScore          Int       @default(0)
+  latestThemeScore            Int       @default(0)
+  latestAppDragPoints         Int       @default(0)
+  latestAuditHash             String?
+  latestAuditedAt             DateTime?
+  onboardingCompletedAt       DateTime?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+
+  auditRuns          AuditRun[]
+  auditFindings      AuditFinding[]
+  liquidPatches      LiquidPatchArtifact[]
+  mediaAltItems      ProductMediaAltItem[]
+  mediaAltSnapshots  MediaAltSnapshot[]
+  vendorTickets      VendorEscalationTicket[]
+  feedbackTickets    AccessibilityFeedbackTicket[]
+  portalLinks        PublicPortalLink[]
+  driftEvents        AccessibilityDriftEvent[]
+  aiCacheEntries     AiCacheEntry[]
+  aiUsageLogs        AiUsageLog[]
+  complianceExports  ComplianceExport[]
+}
+
+model AuditRun {
+  id                          String    @id @default(cuid())
+  shop                        String
+  triggerType                 String    @default("MANUAL")
+  targetUrl                   String
+  themeId                     String?
+  themeName                   String?
+  pagesScanned                Int       @default(0)
+  templatesScanned            Int       @default(0)
+  overallScore                Int       @default(0)
+  themeNativeScore            Int       @default(0)
+  appAdjustedDrag             Int       @default(0)
+  pourPerceivable             Int       @default(0)
+  pourOperable                Int       @default(0)
+  pourUnderstandable          Int       @default(0)
+  pourRobust                  Int       @default(0)
+  criticalCount               Int       @default(0)
+  seriousCount                Int       @default(0)
+  moderateCount               Int       @default(0)
+  minorCount                  Int       @default(0)
+  themeViolationCount         Int       @default(0)
+  thirdPartyAppViolationCount Int       @default(0)
+  overlayDetectedSlug         String?
+  passwordProtectedFallback   Boolean   @default(false)
+  sha256Digest                String
+  status                      String    @default("COMPLETED")
+  errorMessage                String?
+  startedAt                   DateTime  @default(now())
+  completedAt                 DateTime?
+
+  shopSettings ShopSettings             @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  findings     AuditFinding[]
+  vendorTickets VendorEscalationTicket[]
+
+  @@index([shop, startedAt])
+}
+
+model AuditFinding {
+  id                    String   @id @default(cuid())
+  shop                  String
+  auditRunId            String
+  stage                 String
+  detectionMethod       String   @default("LIVE_DOM_VIOLATION")
+  ruleId                String
+  wcagCriterion         String
+  wcagLevel             String   @default("AA")
+  en301549Clause        String
+  pourPrinciple         String
+  severity              String
+  sourceType            String   @default("THEME_CODE")
+  attributedAppSlug     String?
+  attributedAppName     String?
+  attributedAppCategory String?
+  isOverlayMultiplier   Boolean  @default(false)
+  targetPath            String
+  lineNumber            Int?
+  columnNumber          Int?
+  cssSelector           String?
+  htmlSnippet           String
+  foregroundHex         String?
+  backgroundHex         String?
+  measuredContrastRatio Float?
+  recommendedAaHex      String?
+  recommendedAaaHex     String?
+  title                 String
+  impactSummary         String
+  remediationHint       String
+  status                String   @default("OPEN")
+  createdAt             DateTime @default(now())
+
+  shopSettings ShopSettings          @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  auditRun     AuditRun              @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  patches      LiquidPatchArtifact[]
+
+  @@index([shop, auditRunId])
+  @@index([shop, sourceType])
+  @@index([shop, severity])
+}
+
+model LiquidPatchArtifact {
+  id               String   @id @default(cuid())
+  shop             String
+  findingId        String?
+  targetFilename   String
+  ruleId           String
+  wcagCriterion    String
+  originalCode     String
+  patchedCode      String
+  unifiedDiff      String
+  rationale        String
+  generationSource String   @default("DETERMINISTIC_AST")
+  sha256Hash       String
+  createdAt        DateTime @default(now())
+
+  shopSettings ShopSettings  @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  finding      AuditFinding? @relation(fields: [findingId], references: [id], onDelete: SetNull)
+
+  @@index([shop, createdAt])
+}
+
+model ProductMediaAltItem {
+  id                   String    @id @default(cuid())
+  shop                 String
+  shopifyProductId     String
+  productTitle         String
+  productHandle        String    @default("")
+  productType          String    @default("")
+  vendor               String    @default("")
+  shopifyMediaId       String
+  imageUrl             String
+  width                Int?
+  height               Int?
+  currentShopifyAlt    String?
+  altIssueType         String    @default("MISSING_ALT")
+  suggestedAlt         String?
+  isDecorative         Boolean   @default(false)
+  aiConfidence         Float?
+  contentSignatureHash String
+  syncStatus           String    @default("UNSYNCED")
+  lastSyncedAt         DateTime?
+  updatedAt            DateTime  @updatedAt
+
+  shopSettings ShopSettings       @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  snapshots    MediaAltSnapshot[]
+
+  @@unique([shop, shopifyMediaId])
+  @@index([shop, altIssueType])
+  @@index([shop, syncStatus])
+}
+
+model MediaAltSnapshot {
+  id               String    @id @default(cuid())
+  shop             String
+  mediaAltItemId   String
+  shopifyProductId String
+  shopifyMediaId   String
+  previousAlt      String?
+  appliedAlt       String
+  actor            String    @default("AI_STUDIO")
+  rolledBackAt     DateTime?
+  createdAt        DateTime  @default(now())
+
+  shopSettings ShopSettings        @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  mediaItem    ProductMediaAltItem @relation(fields: [mediaAltItemId], references: [id], onDelete: Cascade)
+
+  @@index([shop, mediaAltItemId])
+}
+
+model VendorEscalationTicket {
+  id                 String   @id @default(cuid())
+  shop               String
+  auditRunId         String?
+  appSlug            String
+  appName            String
+  appCategory        String
+  isOverlayWidget    Boolean  @default(false)
+  violationCount     Int      @default(0)
+  scoreImpactPoints  Int      @default(0)
+  vendorSupportEmail String?
+  ticketSubject      String
+  ticketMarkdownBody String
+  status             String   @default("READY")
+  createdAt          DateTime @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+  auditRun     AuditRun?    @relation(fields: [auditRunId], references: [id], onDelete: SetNull)
+
+  @@index([shop, appSlug])
+}
+
+model AccessibilityFeedbackTicket {
+  id                     String    @id @default(cuid())
+  shop                   String
+  referenceCode          String    @unique
+  intakeChannel          String    @default("APP_PROXY_STATEMENT")
+  locale                 String    @default("en")
+  pagePath               String
+  barrierCategory        String
+  assistiveTech          String    @default("NOT_SPECIFIED")
+  sanitizedDescription   String
+  status                 String    @default("OPEN")
+  merchantResolutionNote String?
+  slaDueAt               DateTime
+  resolvedAt             DateTime?
+  createdAt              DateTime  @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop, status])
+  @@index([shop, createdAt])
+}
+
+model PublicPortalLink {
+  id             String    @id @default(cuid())
+  shop           String
+  portalType     String    @default("LEGAL_VERIFICATION")
+  tokenHash      String    @unique
+  label          String
+  recipientOrg   String?
+  expiresAt      DateTime
+  isRevoked      Boolean   @default(false)
+  accessCount    Int       @default(0)
+  lastAccessedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop, portalType])
+}
+
+model AccessibilityDriftEvent {
+  id                String    @id @default(cuid())
+  shop              String
+  eventType         String
+  entityId          String
+  entityTitle       String
+  previousScore     Int?
+  newScore          Int?
+  detailJson        String    @default("{}")
+  webhookDispatched Boolean   @default(false)
+  resolvedAt        DateTime?
+  detectedAt        DateTime  @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop, detectedAt])
+}
+
+model AiCacheEntry {
+  id            String   @id @default(cuid())
+  shop          String
+  cacheKeyHash  String
+  operationType String
+  responseJson  String
+  model         String
+  createdAt     DateTime @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@unique([shop, cacheKeyHash])
+  @@index([shop, operationType])
+}
+
+model AiUsageLog {
+  id                  String   @id @default(cuid())
+  shop                String
+  operationType       String
+  model               String
+  itemCount           Int      @default(1)
+  cacheHit            Boolean  @default(false)
+  promptTokens        Int      @default(0)
+  candidatesTokens    Int      @default(0)
+  estimatedCostMicros Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop, createdAt])
+}
+
+model ComplianceExport {
+  id            String   @id @default(cuid())
+  shop          String
+  format        String
+  recordCount   Int      @default(0)
+  sha256Hash    String
+  isWatermarked Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  shopSettings ShopSettings @relation(fields: [shop], references: [shop], onDelete: Cascade)
+
+  @@index([shop, createdAt])
+}

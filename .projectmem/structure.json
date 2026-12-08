@@ -1,0 +1,1 @@
+{"generated": "2026-12-07T23:57:58.553458+00:00", "root": "accessledger", "stats": {"files": 2, "dirs": 0, "relationships": 0}, "tree": {"name": "accessledger", "path": "/", "type": "dir", "children": [{"name": "AGENTS.md", "path": "AGENTS.md", "type": "file"}, {"name": "CLAUDE.md", "path": "CLAUDE.md", "type": "file"}]}, "files": ["AGENTS.md", "CLAUDE.md"], "relationships": []}
