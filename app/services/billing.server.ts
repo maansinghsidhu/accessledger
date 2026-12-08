@@ -358,8 +358,12 @@ export async function assertExportEntitled(shop: string, format: ExportFormat): 
 export async function assertPortalLinkQuota(shop: string): Promise<PlanTier> {
   const { tier, limits, usage } = await getShopEntitlements(shop);
   if (limits.maxActivePortalLinks !== null && usage.activePortalLinks >= limits.maxActivePortalLinks) {
+    const nextPlanHint =
+      tier === "FREE"
+        ? "Starter ($29/mo) or Growth ($79/mo)"
+        : "Growth ($79/mo) or Scale ($179/mo)";
     throw new BillingQuotaError(
-      `${limits.name} plan allows ${limits.maxActivePortalLinks} active Legal/Authority portal link(s) (${usage.activePortalLinks} active). Upgrade to Starter ($29/mo) or Growth ($79/mo) to issue live verification dossiers.`,
+      `${limits.name} plan allows ${limits.maxActivePortalLinks} active Legal/Authority portal link(s) (${usage.activePortalLinks} active). Upgrade to ${nextPlanHint} to issue additional verification dossiers.`,
       {
         code: "PORTAL_QUOTA_EXCEEDED",
         tier,

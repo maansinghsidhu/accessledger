@@ -141,6 +141,8 @@ export async function auditStorefrontDom(input: DomAuditInput): Promise<DomAudit
     };
 
     // 1. Run Deque axe-core WCAG 2.0 / 2.1 / 2.2 A & AA rules inside JSDOM
+    (window.HTMLCanvasElement.prototype as unknown as { getContext: () => null }).getContext =
+      () => null;
     window.eval(axe.source);
     const axeInstance = (window as unknown as {
       axe: {
@@ -165,6 +167,7 @@ export async function auditStorefrontDom(input: DomAuditInput): Promise<DomAudit
     }).axe;
 
     const axeResults = await axeInstance.run(document, {
+      preload: false,
       runOnly: {
         type: "tag",
         values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],

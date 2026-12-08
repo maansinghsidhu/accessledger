@@ -1,0 +1,85 @@
+{% comment %}
+  AccessLedger — Zero-JavaScript European Accessibility Act (Directive 2019/882 / EN 301 549)
+  Conformance Seal & 24-Language Statement Portal Link (0 bytes of JS, 0 Lighthouse impact)
+{% endcomment %}
+{% assign al_tone = block.settings.seal_tone | default: 'emerald' %}
+{% assign al_bg = '#ecfdf5' %}
+{% assign al_border = '#047857' %}
+{% assign al_text = '#064e3b' %}
+{% if al_tone == 'cobalt' %}
+  {% assign al_bg = '#eff6ff' %}
+  {% assign al_border = '#1d4ed8' %}
+  {% assign al_text = '#0f172a' %}
+{% elsif al_tone == 'slate' %}
+  {% assign al_bg = '#f8fafc' %}
+  {% assign al_border = '#334155' %}
+  {% assign al_text = '#0f172a' %}
+{% endif %}
+
+<aside
+  class="accessledger-eaa-seal"
+  aria-label="{{ block.settings.aria_label | escape }}"
+  {{ block.shopify_attributes }}
+  style="background: {{ al_bg }}; border: 2px solid {{ al_border }}; color: {{ al_text }}; border-radius: 10px; padding: 14px 18px; margin: 12px 0; font-family: inherit;"
+>
+  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+    <div>
+      <strong style="display: block; font-size: 0.95rem; line-height: 1.35;">
+        ✓ {{ block.settings.badge_heading | escape }}
+      </strong>
+      <span style="display: block; font-size: 0.82rem; opacity: 0.9;">
+        {{ block.settings.standard_caption | escape }}
+      </span>
+    </div>
+    <a
+      href="/apps/accessledger/statement?lang={{ request.locale.iso_code | url_encode }}"
+      style="display: inline-block; padding: 8px 14px; min-height: 28px; border-radius: 7px; border: 1.5px solid {{ al_border }}; background: #ffffff; color: {{ al_text }}; font-weight: 700; font-size: 0.85rem; text-decoration: none;"
+    >
+      {{ block.settings.cta_label | escape }} →
+    </a>
+  </div>
+</aside>
+
+{% schema %}
+{
+  "name": "EAA Accessibility Seal",
+  "target": "section",
+  "settings": [
+    {
+      "type": "select",
+      "id": "seal_tone",
+      "label": "Seal Palette",
+      "default": "emerald",
+      "options": [
+        { "value": "emerald", "label": "Emerald Compliance" },
+        { "value": "cobalt", "label": "Cobalt Institutional" },
+        { "value": "slate", "label": "Minimalist Slate" }
+      ]
+    },
+    {
+      "type": "text",
+      "id": "badge_heading",
+      "label": "Seal Heading",
+      "default": "WCAG 2.2 AA & EU Accessibility Act (EAA) Statement"
+    },
+    {
+      "type": "text",
+      "id": "standard_caption",
+      "label": "Regulatory Standard Caption",
+      "default": "Directive (EU) 2019/882 · EN 301 549 · Zero-Overlay Semantic Storefront"
+    },
+    {
+      "type": "text",
+      "id": "cta_label",
+      "label": "Link Button Text",
+      "default": "Accessibility Statement & Report a Barrier"
+    },
+    {
+      "type": "text",
+      "id": "aria_label",
+      "label": "Landmark ARIA Label",
+      "default": "European Accessibility Act Conformance Statement and Feedback"
+    }
+  ]
+}
+{% endschema %}

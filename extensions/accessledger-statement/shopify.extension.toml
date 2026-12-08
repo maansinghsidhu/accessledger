@@ -1,0 +1,7 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "AccessLedger EAA Seal"
+handle = "accessledger-statement"
+type = "theme"
+uid = "8f49c0e4-6b2e-4f9b-9d21-7a3e8c120042"
