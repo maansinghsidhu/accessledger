@@ -21,12 +21,13 @@ import { db } from "~/db.server";
 import { EAA_TRANSLATIONS, EU_OFFICIAL_LOCALES } from "~/engine/eaaTranslations";
 import { BillingQuotaError, getShopEntitlements } from "~/services/billing.server";
 import { createPublicPortalLink } from "~/services/portal.server";
+import { resolvePublicOrigin } from "~/services/security.server";
 import { authenticate } from "~/shopify.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  const origin = new URL(request.url).origin;
+  const origin = resolvePublicOrigin(request);
 
   const [entitlements, portalLinks, feedbackTickets] = await Promise.all([
     getShopEntitlements(shop),
@@ -49,8 +50,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     liveEaaUnlocked: entitlements.limits.liveEaaStorefrontSeal,
     companyLegalName: s.companyLegalName || shop,
     sealTone: (s.sealThemeTone as "EMERALD" | "COBALT" | "SLATE") || "EMERALD",
-    overallScore: s.latestOverallScore || 88,
-    sha256Short: (s.latestAuditHash ?? "verified-os20-sha256").slice(0, 16),
+    overallScore: s.latestOverallScore,
+    sha256Short: (s.latestAuditHash ?? "audit-pending").slice(0, 16),
     themeEditorDeepLink: `https://${shop}/admin/themes/current/editor?context=apps`,
     portalLinks: portalLinks.map((l) => ({
       id: l.id,
@@ -78,13 +79,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   const shop = session.shop;
-  const origin = new URL(request.url).origin;
+  const origin = resolvePublicOrigin(request);
   const fd = await request.formData();
   const intent = String(fd.get("intent") ?? "");
 
   try {
     if (intent === "save_seal_tone") {
-      const tone = String(fd.get("sealTone") ?? "EMERALD");
+      const rawTone = String(fd.get("sealTone") ?? "EMERALD").toUpperCase();
+      const tone = rawTone === "COBALT" || rawTone === "SLATE" ? rawTone : "EMERALD";
       await db.shopSettings.update({
         where: { shop },
         data: { sealThemeTone: tone },

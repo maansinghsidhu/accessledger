@@ -36,18 +36,22 @@ async function buildAppProxyHtmlResponse(opts: {
   const sealTone =
     toneRaw === "COBALT" || toneRaw === "SLATE" ? toneRaw : "EMERALD";
 
+  const hasCompletedAudit = Boolean(settings.latestAuditedAt || settings.latestAuditHash);
+  const safeLang = encodeURIComponent(opts.lang || settings.defaultLocale || "en");
+
   const html = renderSemanticEaaStatementHtml({
     locale: opts.lang || settings.defaultLocale,
     shopName: settings.companyLegalName || opts.shop.replace(".myshopify.com", ""),
     shopDomain: opts.shop,
-    overallScore: settings.latestOverallScore || 88,
-    themeNativeScore: settings.latestThemeScore || 94,
+    overallScore: settings.latestOverallScore,
+    themeNativeScore: settings.latestThemeScore,
     auditSha256: settings.latestAuditHash,
     auditedAtIso: settings.latestAuditedAt ? settings.latestAuditedAt.toISOString() : null,
     slaDays: settings.eaaResponseSlaDays,
-    actionUrl: opts.actionUrl,
+    actionUrl: `/apps/accessledger/statement?lang=${safeLang}`,
     sealTone,
     isPaidActive,
+    hasCompletedAudit,
     submittedReferenceCode: opts.submittedReferenceCode,
     errorMessage: opts.errorMessage,
   });

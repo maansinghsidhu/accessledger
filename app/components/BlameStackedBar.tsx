@@ -23,11 +23,11 @@ export function BlameStackedBar({ items }: { items: BlameChartItem[] }) {
   return (
     <div style={{ overflowX: "auto", paddingTop: 6 }}>
       <BarChart
-        width={620}
+        width={680}
         height={230}
         data={items}
         layout="vertical"
-        margin={{ top: 8, right: 24, left: 20, bottom: 8 }}
+        margin={{ top: 8, right: 24, left: 12, bottom: 8 }}
       >
         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
         <XAxis
@@ -38,7 +38,7 @@ export function BlameStackedBar({ items }: { items: BlameChartItem[] }) {
         <YAxis
           type="category"
           dataKey="name"
-          width={175}
+          width={235}
           tick={{ fontSize: 12, fontWeight: 600, fill: "#0f172a" }}
         />
         <Tooltip />

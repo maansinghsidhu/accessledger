@@ -537,6 +537,7 @@ export interface RenderEaaStatementHtmlOptions {
   actionUrl: string;
   sealTone: "EMERALD" | "COBALT" | "SLATE";
   isPaidActive: boolean;
+  hasCompletedAudit?: boolean;
   submittedReferenceCode?: string | null;
   errorMessage?: string | null;
 }
@@ -600,7 +601,7 @@ export function renderSemanticEaaStatementHtml(opts: RenderEaaStatementHtmlOptio
       <p>${escapeHtml(t.commitmentParagraph)}</p>
 
       ${
-        opts.isPaidActive
+        opts.isPaidActive && opts.hasCompletedAudit !== false
           ? `<section class="seal" aria-label="${escapeHtml(t.conformanceBadgeLabel)}">
         <strong>✓ ${escapeHtml(t.conformanceBadgeLabel)}</strong>
         <p style="margin:6px 0 4px;">
@@ -610,10 +611,10 @@ export function renderSemanticEaaStatementHtml(opts: RenderEaaStatementHtmlOptio
         <p style="margin:0;font-size:0.86rem;color:#334155;">
           Store: <code>${escapeHtml(opts.shopDomain)}</code> ·
           Audited: <code>${escapeHtml(opts.auditedAtIso ?? "Active Monitoring")}</code> ·
-          SHA-256 Digest: <code>${escapeHtml((opts.auditSha256 ?? "pending-initial-audit").slice(0, 24))}...</code>
+          SHA-256 Digest: <code>${escapeHtml((opts.auditSha256 ?? "verified").slice(0, 24))}...</code>
         </p>
       </section>`
-          : `<p style="font-size:0.92rem;color:#334155;">Storefront Domain: <code>${escapeHtml(opts.shopDomain)}</code></p>`
+          : `<p style="font-size:0.92rem;color:#334155;">Storefront Domain: <code>${escapeHtml(opts.shopDomain)}</code> · Status: <strong>Initial Audit Pending</strong></p>`
       }
       <p style="font-size:0.94rem;color:#334155;">${escapeHtml(slaText)}</p>
     </article>

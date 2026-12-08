@@ -152,6 +152,41 @@ function applyDeterministicCodeFix(finding: EngineFinding, originalSource: strin
   return { patchedCode: patched, rationale };
 }
 
+export function buildPatchFromModifiedCode(opts: {
+  targetFilename: string;
+  ruleId: string;
+  wcagCriterion: string;
+  en301549Clause: string;
+  originalCode: string;
+  patchedCode: string;
+  rationale: string;
+  generationSource: "DETERMINISTIC_AST" | "VERTEX_GEMINI";
+}): GeneratedPatch {
+  const unifiedDiff = createTwoFilesPatch(
+    `a/${opts.targetFilename}`,
+    `b/${opts.targetFilename}`,
+    opts.originalCode,
+    opts.patchedCode,
+    "Original Theme Code",
+    `WCAG ${opts.wcagCriterion} / EN ${opts.en301549Clause} Patched`,
+    { context: 3 },
+  );
+
+  const sha256Hash = createHash("sha256").update(unifiedDiff).digest("hex");
+
+  return {
+    targetFilename: opts.targetFilename,
+    ruleId: opts.ruleId,
+    wcagCriterion: opts.wcagCriterion,
+    originalCode: opts.originalCode,
+    patchedCode: opts.patchedCode,
+    unifiedDiff,
+    rationale: opts.rationale,
+    generationSource: opts.generationSource,
+    sha256Hash,
+  };
+}
+
 export function generateLiquidPatch(
   finding: EngineFinding,
   originalSource: string,
@@ -161,29 +196,16 @@ export function generateLiquidPatch(
     : finding.targetPath;
 
   const { patchedCode, rationale } = applyDeterministicCodeFix(finding, originalSource);
-  const unifiedDiff = createTwoFilesPatch(
-    `a/${targetFilename}`,
-    `b/${targetFilename}`,
-    originalSource,
-    patchedCode,
-    "Original Theme Code",
-    `WCAG ${finding.wcagCriterion} / EN ${finding.en301549Clause} Patched`,
-    { context: 3 },
-  );
-
-  const sha256Hash = createHash("sha256").update(unifiedDiff).digest("hex");
-
-  return {
+  return buildPatchFromModifiedCode({
     targetFilename,
     ruleId: finding.ruleId,
     wcagCriterion: finding.wcagCriterion,
+    en301549Clause: finding.en301549Clause,
     originalCode: originalSource,
     patchedCode,
-    unifiedDiff,
     rationale,
     generationSource: "DETERMINISTIC_AST",
-    sha256Hash,
-  };
+  });
 }
 
 export function renderDiffHtml(
@@ -197,21 +219,72 @@ export function renderDiffHtml(
   });
 }
 
+function consolidatePatchesByFile(patches: GeneratedPatch[]): GeneratedPatch[] {
+  // Group patches by targetFilename; when sequential patches were generated cumulatively (or independently),
+  // compute one merged file diff from the earliest originalCode to the latest cumulative patchedCode.
+  const byFile = new Map<string, GeneratedPatch[]>();
+  for (const p of patches) {
+    const list = byFile.get(p.targetFilename) ?? [];
+    list.push(p);
+    byFile.set(p.targetFilename, list);
+  }
+
+  const consolidated: GeneratedPatch[] = [];
+  for (const [filename, list] of byFile.entries()) {
+    if (list.length === 1) {
+      consolidated.push(list[0]);
+      continue;
+    }
+
+    // Order chronologically (if descending from DB, reverse when earlier patch's patchedCode matches next originalCode)
+    const ordered = [...list];
+    if (
+      ordered.length >= 2 &&
+      ordered[ordered.length - 1].patchedCode === ordered[ordered.length - 2].originalCode
+    ) {
+      ordered.reverse();
+    }
+
+    const baseOriginal = ordered[0].originalCode;
+    const finalPatched = ordered[ordered.length - 1].patchedCode;
+    const combinedRules = Array.from(new Set(ordered.map((o) => o.ruleId))).join(", ");
+    const combinedCriteria = Array.from(new Set(ordered.map((o) => o.wcagCriterion))).join(", ");
+    const combinedRationale = ordered.map((o) => o.rationale).join(" | ");
+
+    consolidated.push(
+      buildPatchFromModifiedCode({
+        targetFilename: filename,
+        ruleId: combinedRules,
+        wcagCriterion: combinedCriteria,
+        en301549Clause: `9.${ordered[0].wcagCriterion}`,
+        originalCode: baseOriginal,
+        patchedCode: finalPatched,
+        rationale: combinedRationale,
+        generationSource: ordered.some((o) => o.generationSource === "VERTEX_GEMINI")
+          ? "VERTEX_GEMINI"
+          : "DETERMINISTIC_AST",
+      }),
+    );
+  }
+  return consolidated;
+}
+
 export function buildPatchBundleZip(
   patches: GeneratedPatch[],
   shopDomain: string,
 ): Uint8Array {
   const entries: Record<string, Uint8Array> = {};
+  const mergedByFile = consolidatePatchesByFile(patches);
 
   const instructions = [
     `# AccessLedger — WCAG 2.2 AA & EN 301 549 Theme Remediation Bundle`,
     ``,
     `- **Store:** \`${shopDomain}\``,
-    `- **Generated Patches:** ${patches.length}`,
+    `- **Remediated Files:** ${mergedByFile.length} (${patches.length} total fixes)`,
     `- **Zero \`write_themes\` Safety:** Review and apply via Git (\`git apply patches/*.diff\`) or paste the patched files in \`Shopify Admin > Online Store > Themes > Edit Code\`.`,
     ``,
-    `## Included Patches`,
-    ...patches.map(
+    `## Included Patched Files`,
+    ...mergedByFile.map(
       (p, idx) =>
         `${idx + 1}. \`${p.targetFilename}\` — WCAG ${p.wcagCriterion} (\`${p.ruleId}\`): ${p.rationale} (SHA-256: \`${p.sha256Hash.slice(0, 16)}...\`)`,
     ),
@@ -220,7 +293,7 @@ export function buildPatchBundleZip(
 
   entries["APPLY_INSTRUCTIONS.md"] = strToU8(instructions);
 
-  patches.forEach((patch, index) => {
+  mergedByFile.forEach((patch, index) => {
     const safeSlug = patch.targetFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
     entries[`patches/${String(index + 1).padStart(2, "0")}-${safeSlug}.diff`] = strToU8(
       patch.unifiedDiff,
@@ -235,22 +308,23 @@ export function buildGithubPrPayload(
   patches: GeneratedPatch[],
   shopDomain: string,
 ): GithubPrPayload {
+  const mergedByFile = consolidatePatchesByFile(patches);
   const dateStamp = new Date().toISOString().slice(0, 10);
   return {
     branchName: `accessledger/wcag-22-aa-${dateStamp}`,
-    commitMessage: `fix(a11y): remediate ${patches.length} WCAG 2.2 AA & EN 301 549 theme findings`,
-    prTitle: `[AccessLedger] WCAG 2.2 AA & EU Accessibility Act (EN 301 549) Theme Remediation (${patches.length} fixes)`,
+    commitMessage: `fix(a11y): remediate ${patches.length} WCAG 2.2 AA & EN 301 549 findings across ${mergedByFile.length} file(s)`,
+    prTitle: `[AccessLedger] WCAG 2.2 AA & EU Accessibility Act (EN 301 549) Theme Remediation (${mergedByFile.length} files)`,
     prBody: [
       `## Automated Code-Level Accessibility Remediation for \`${shopDomain}\``,
       ``,
       `Generated by **AccessLedger** without runtime JavaScript overlays or direct live theme mutations.`,
       ``,
       `### Remediated Files`,
-      ...patches.map(
+      ...mergedByFile.map(
         (p) => `- \`${p.targetFilename}\` (**WCAG ${p.wcagCriterion}** — \`${p.ruleId}\`): ${p.rationale}`,
       ),
     ].join("\n"),
-    files: patches.map((p) => ({
+    files: mergedByFile.map((p) => ({
       path: p.targetFilename,
       patchedContent: p.patchedCode,
       unifiedDiff: p.unifiedDiff,

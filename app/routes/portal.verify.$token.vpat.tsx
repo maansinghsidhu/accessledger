@@ -3,6 +3,7 @@ import { db } from "~/db.server";
 import { generateVpatPdf } from "~/engine/exporters/vpatPdfExporter";
 import { normalizePlanTier } from "~/services/billing.server";
 import { PortalTokenError, verifyPublicPortalToken } from "~/services/portal.server";
+import { resolvePublicOrigin } from "~/services/security.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const rawToken = params.token?.trim() ?? "";
@@ -21,7 +22,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     ]);
 
     const tier = normalizePlanTier(settings?.planTier);
-    const origin = new URL(request.url).origin;
+    const origin = resolvePublicOrigin(request);
+    const hasCompletedAudit = Boolean(latestRun || settings?.latestAuditedAt);
 
     const { pdfBytes, sha256Hash } = await generateVpatPdf({
       shopDomain: verified.shop,
@@ -31,10 +33,10 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       themeNativeScore: latestRun?.themeNativeScore ?? settings?.latestThemeScore ?? 0,
       appAdjustedDrag: latestRun?.appAdjustedDrag ?? settings?.latestAppDragPoints ?? 0,
       pourScores: {
-        perceivable: latestRun?.pourPerceivable ?? 85,
-        operable: latestRun?.pourOperable ?? 82,
-        understandable: latestRun?.pourUnderstandable ?? 90,
-        robust: latestRun?.pourRobust ?? 80,
+        perceivable: latestRun?.pourPerceivable ?? 0,
+        operable: latestRun?.pourOperable ?? 0,
+        understandable: latestRun?.pourUnderstandable ?? 0,
+        robust: latestRun?.pourRobust ?? 0,
       },
       findings: findings.map((f) => ({
         wcagCriterion: f.wcagCriterion,
@@ -47,6 +49,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         status: f.status,
       })),
       isWatermarked: tier === "FREE",
+      hasCompletedAudit,
     });
 
     return new Response(Buffer.from(pdfBytes), {

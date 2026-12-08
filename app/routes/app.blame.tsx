@@ -178,7 +178,7 @@ export default function ThirdPartyAppBlameRoute() {
                 </InlineStack>
                 <BlameStackedBar
                   items={data.tickets.map((t) => ({
-                    name: t.appName.slice(0, 22),
+                    name: t.appName.slice(0, 32),
                     dragPoints: t.scoreImpactPoints,
                     violations: t.violationCount,
                     isOverlay: t.isOverlayWidget,

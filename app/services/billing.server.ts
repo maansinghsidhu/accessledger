@@ -42,7 +42,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimitConfig> = {
     aiPatchesPerMonth: 1,
     maxActivePortalLinks: 0,
     liveEaaStorefrontSeal: false,
-    continuousDriftGuard: false,
+    continuousDriftGuard: true,
     canUseDriftWebhooks: false,
     watermarkedVpatOnly: true,
     allowedExports: ["VPAT_PREVIEW_PDF"],
@@ -58,7 +58,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimitConfig> = {
     aiPatchesPerMonth: 25,
     maxActivePortalLinks: 1,
     liveEaaStorefrontSeal: true,
-    continuousDriftGuard: false,
+    continuousDriftGuard: true,
     canUseDriftWebhooks: false,
     watermarkedVpatOnly: false,
     allowedExports: [
@@ -189,14 +189,19 @@ export async function getOrCreateShopSettings(shop: string): Promise<ShopSetting
   }
 
   if (existing.aiUsageMonth !== month) {
-    return db.shopSettings.update({
-      where: { shop },
+    await db.shopSettings.updateMany({
+      where: {
+        shop,
+        OR: [{ aiUsageMonth: null }, { aiUsageMonth: { not: month } }],
+      },
       data: {
         aiUsageMonth: month,
         aiAltWritesUsed: 0,
         aiPatchesUsed: 0,
       },
     });
+    const refreshed = await db.shopSettings.findUnique({ where: { shop } });
+    if (refreshed) return refreshed;
   }
 
   return existing;
@@ -295,15 +300,65 @@ export async function refundAltWriteQuota(shop: string, count = 1): Promise<void
   const settings = await getOrCreateShopSettings(shop);
   const tier = normalizePlanTier(settings.planTier);
 
-  await db.shopSettings.update({
-    where: { shop },
+  await db.shopSettings.updateMany({
+    where: {
+      shop,
+      aiAltWritesUsed: { gte: count },
+    },
     data: {
-      aiAltWritesUsed: Math.max(0, settings.aiAltWritesUsed - count),
-      ...(tier === "FREE"
-        ? { freeSampleAltWritesUsed: Math.max(0, settings.freeSampleAltWritesUsed - count) }
-        : {}),
+      aiAltWritesUsed: { decrement: count },
     },
   });
+
+  if (tier === "FREE") {
+    await db.shopSettings.updateMany({
+      where: {
+        shop,
+        freeSampleAltWritesUsed: { gte: count },
+      },
+      data: {
+        freeSampleAltWritesUsed: { decrement: count },
+      },
+    });
+  }
+}
+
+export async function assertAiGenerationAllowance(
+  shop: string,
+  uncachedCount: number,
+): Promise<void> {
+  if (uncachedCount <= 0) return;
+  const settings = await getOrCreateShopSettings(shop);
+  const tier = normalizePlanTier(settings.planTier);
+  const limits = PLAN_LIMITS[tier];
+  const monthlyPreviewCap = tier === "FREE" ? 25 : limits.aiAltWritesPerMonth * 2;
+
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+
+  const agg = await db.aiUsageLog.aggregate({
+    _sum: { itemCount: true },
+    where: {
+      shop,
+      operationType: "ALT_TEXT_VISION",
+      cacheHit: false,
+      createdAt: { gte: monthStart },
+    },
+  });
+
+  const used = agg._sum.itemCount ?? 0;
+  if (used + uncachedCount > monthlyPreviewCap) {
+    throw new BillingQuotaError(
+      `${limits.name} plan AI alt-text generation allowance reached (${used}/${monthlyPreviewCap} uncached assets generated). Upgrade your plan for higher monthly AI Vision capacity.`,
+      {
+        code: "AI_GENERATION_ALLOWANCE_EXCEEDED",
+        tier,
+        limit: monthlyPreviewCap,
+        used,
+      },
+    );
+  }
 }
 
 export async function reserveAiPatchQuota(shop: string, count = 1): Promise<PlanTier> {

@@ -80,10 +80,8 @@ function resolveChromeExecutable() {
 
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
 
-// 1. Seed offline Shopify Session & Scale entitlement in SQLite via PrismaClient
-const prisma = new PrismaClient({
-  datasources: { db: { url: "file:./dev.sqlite" } },
-});
+// 1. Seed offline Shopify Session & Scale entitlement in SQLite via PrismaClient (uses prisma/dev.sqlite)
+const prisma = new PrismaClient();
 
 await prisma.session.upsert({
   where: { id: `offline_${SHOP}` },
@@ -93,10 +91,12 @@ await prisma.session.upsert({
     state: "verified",
     isOnline: false,
     scope: "read_products,write_products,read_themes,read_content",
+    expires: new Date(Date.now() + 7 * 86400_000),
     accessToken: "shpat_local_e2e_offline_token",
   },
   update: {
     scope: "read_products,write_products,read_themes,read_content",
+    expires: new Date(Date.now() + 7 * 86400_000),
     accessToken: "shpat_local_e2e_offline_token",
   },
 });
@@ -150,6 +150,8 @@ try {
     const context = await browser.newContext({
       viewport: { width: 1600, height: 900 },
       deviceScaleFactor: 1,
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       extraHTTPHeaders: {
         Authorization: `Bearer ${idToken}`,
       },
@@ -168,8 +170,13 @@ try {
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     // Open Command Center and click "Load Demo Dataset" live in the browser!
-    await page.goto(`${BASE_URL}/app?${authQuery}`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Load Demo Dataset" }).click();
+    const initResp = await page.goto(`${BASE_URL}/app?${authQuery}`, { waitUntil: "networkidle" });
+    console.log("[assets] Initial /app status:", initResp?.status(), "url:", page.url());
+    const initBody = await page.textContent("body");
+    if (!initBody?.includes("Accessibility Studio Command Center")) {
+      throw new Error(`Unexpected /app body (status ${initResp?.status()}): ${(initBody ?? "").slice(0, 400)}`);
+    }
+    await page.locator("button:has-text('Load Demo Dataset'):visible").first().click();
     await page.waitForSelector("text=Demo dataset loaded", { timeout: 15000 });
     // Reload cleanly without the transient flash banner so Screenshot 1 is pristine
     await page.goto(`${BASE_URL}/app?${authQuery}`, { waitUntil: "networkidle" });

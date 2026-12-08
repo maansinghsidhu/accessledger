@@ -23,6 +23,7 @@ export interface CrawlStorefrontResult {
   pages: CrawledPagePayload[];
   passwordProtectedFallback: boolean;
   allowedHosts: string[];
+  crawlWarnings: string[];
 }
 
 export type InjectedFetchFn = (
@@ -31,26 +32,47 @@ export type InjectedFetchFn = (
   headers: Record<string, string>,
 ) => Promise<Response>;
 
-function fetchHttpsPinned(
+function createPinnedHttpsAgent(
+  hostname: string,
+  pinnedIp: string,
+  onLookup?: (optsAll: boolean) => void,
+): https.Agent {
+  const family = net.isIP(pinnedIp) === 6 ? 6 : 4;
+  return new https.Agent({
+    keepAlive: false,
+    servername: hostname,
+    lookup: (_host, opts, cb) => {
+      const isAll = typeof opts === "object" && opts !== null && Boolean(opts.all);
+      onLookup?.(isAll);
+      if (isAll) {
+        (cb as unknown as (err: null, addrs: Array<{ address: string; family: number }>) => void)(
+          null,
+          [{ address: pinnedIp, family }],
+        );
+      } else {
+        cb(null, pinnedIp, family);
+      }
+    },
+  });
+}
+
+export function fetchHttpsPinned(
   targetUrl: URL,
   pinnedIp: string,
   headers: Record<string, string>,
+  opts?: { timeoutMs?: number; onLookup?: (optsAll: boolean) => void },
 ): Promise<{ statusCode: number; headers: Record<string, string>; body: string }> {
+  const timeoutMs = opts?.timeoutMs ?? CRAWL_TIMEOUT_MS;
+  const port = targetUrl.port ? Number(targetUrl.port) : 443;
+
   return new Promise((resolve, reject) => {
-    const family = net.isIP(pinnedIp) === 6 ? 6 : 4;
-    const agent = new https.Agent({
-      keepAlive: false,
-      servername: targetUrl.hostname,
-      lookup: (_hostname, _opts, cb) => {
-        cb(null, pinnedIp, family);
-      },
-    });
+    const agent = createPinnedHttpsAgent(targetUrl.hostname, pinnedIp, opts?.onLookup);
 
     const req = https.request(
       {
         protocol: "https:",
         hostname: targetUrl.hostname,
-        port: 443,
+        port,
         path: `${targetUrl.pathname}${targetUrl.search}`,
         method: "GET",
         agent,
@@ -60,7 +82,7 @@ function fetchHttpsPinned(
           Accept: "text/html,application/xhtml+xml",
           ...headers,
         },
-        timeout: CRAWL_TIMEOUT_MS,
+        timeout: timeoutMs,
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -91,9 +113,51 @@ function fetchHttpsPinned(
     );
 
     req.on("timeout", () => {
-      req.destroy(new Error("Storefront crawl timed out after 8 seconds."));
+      req.destroy(new Error(`Storefront crawl timed out after ${timeoutMs}ms.`));
     });
     req.on("error", (err) => reject(err));
+    req.end();
+  });
+}
+
+export function postHttpsJsonPinned(
+  targetUrl: URL,
+  pinnedIp: string,
+  jsonBody: string,
+  timeoutMs = 4000,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const agent = createPinnedHttpsAgent(targetUrl.hostname, pinnedIp);
+    const bodyBytes = Buffer.from(jsonBody, "utf8");
+
+    const req = https.request(
+      {
+        protocol: "https:",
+        hostname: targetUrl.hostname,
+        port: 443,
+        path: `${targetUrl.pathname}${targetUrl.search}`,
+        method: "POST",
+        agent,
+        servername: targetUrl.hostname,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(bodyBytes.byteLength),
+          "User-Agent": "AccessLedger-DriftGuard-Webhook/1.0",
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        // Consume & discard body without following any redirects
+        res.resume();
+        res.on("end", () => resolve(res.statusCode ?? 200));
+      },
+    );
+
+    req.on("timeout", () => {
+      req.destroy(new Error("Outbound webhook timed out."));
+    });
+    req.on("error", (err) => reject(err));
+    req.write(bodyBytes);
     req.end();
   });
 }
@@ -212,7 +276,6 @@ export async function crawlVerifiedStorefrontPages(input: {
           throw new SsrfBlockedError("Maximum redirect hops (3) exceeded.", "TOO_MANY_REDIRECTS");
         }
         const nextUrl = new URL(locationHeader, validated.url).toString();
-        // Immediately validate redirect destination against allowlist + IP blocklist
         const checkedNext = await validateCrawlTargetUrl(nextUrl, allowedHosts, resolveIps);
         if (checkedNext.url.pathname === "/password") {
           passwordProtectedFallback = true;
@@ -238,12 +301,15 @@ export async function crawlVerifiedStorefrontPages(input: {
 
   const settled = await Promise.allSettled(targetPaths.map((p) => crawlSinglePath(p)));
   const pages: CrawledPagePayload[] = [];
+  const crawlWarnings: string[] = [];
 
   for (const outcome of settled) {
     if (outcome.status === "fulfilled") {
       pages.push(outcome.value);
     } else if (outcome.reason instanceof SsrfBlockedError) {
       throw outcome.reason;
+    } else if (outcome.reason instanceof Error) {
+      crawlWarnings.push(outcome.reason.message);
     }
   }
 
@@ -251,5 +317,6 @@ export async function crawlVerifiedStorefrontPages(input: {
     pages,
     passwordProtectedFallback,
     allowedHosts,
+    crawlWarnings,
   };
 }

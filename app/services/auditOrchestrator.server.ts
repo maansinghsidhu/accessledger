@@ -8,13 +8,18 @@ import { auditStorefrontDom } from "~/engine/domAuditEngine";
 import { type ThemeFileEntry, auditThemeLiquidFiles } from "~/engine/liquidAstEngine";
 import { generateLiquidPatch } from "~/engine/patchGenerator";
 import { classifyAltTextQuality } from "~/engine/piiScrubber";
+import { validateExternalHttpsWebhookUrl } from "~/engine/ssrfGuard";
 import type { EngineFinding } from "~/engine/types";
 import {
   type AdminGraphqlClient,
   getOrCreateShopSettings,
   normalizePlanTier,
 } from "./billing.server";
-import { crawlVerifiedStorefrontPages, syncVerifiedShopDomains } from "./crawler.server";
+import {
+  crawlVerifiedStorefrontPages,
+  postHttpsJsonPinned,
+  syncVerifiedShopDomains,
+} from "./crawler.server";
 
 const CORE_THEME_FILE_PATTERNS = [
   "layout/theme.liquid",
@@ -30,7 +35,7 @@ const CORE_THEME_FILE_PATTERNS = [
   "config/settings_data.json",
 ];
 
-async function fetchActiveThemeFilesViaGraphql(
+export async function fetchActiveThemeFilesViaGraphql(
   admin: AdminGraphqlClient,
 ): Promise<{
   themeId: string | null;
@@ -103,7 +108,7 @@ async function fetchActiveThemeFilesViaGraphql(
   };
 }
 
-function loadLocalDawnFallbackFixtures(): ThemeFileEntry[] {
+export function loadLocalDawnFallbackFixtures(): ThemeFileEntry[] {
   const dawnRoot = path.resolve(process.cwd(), "vendor", "shopify-dawn");
   if (!fs.existsSync(dawnRoot)) return [];
   const entries: ThemeFileEntry[] = [];
@@ -162,6 +167,7 @@ export async function runFullShopAccessibilityAudit(input: {
   // Stage 1: Storefront DOM + axe-core + colord contrast with controlled inlining of theme CSS
   let crawledPages = input.overridePages ?? [];
   let passwordProtectedFallback = false;
+  let crawlErrorMsg: string | null = null;
 
   if (!input.overridePages) {
     try {
@@ -172,8 +178,12 @@ export async function runFullShopAccessibilityAudit(input: {
       });
       crawledPages = crawled.pages.map((p) => ({ urlPath: p.urlPath, html: p.html }));
       passwordProtectedFallback = crawled.passwordProtectedFallback;
-    } catch {
+      if (crawled.crawlWarnings.length > 0 && crawledPages.length === 0) {
+        crawlErrorMsg = crawled.crawlWarnings.join("; ").slice(0, 400);
+      }
+    } catch (err) {
       crawledPages = [];
+      crawlErrorMsg = err instanceof Error ? err.message.slice(0, 400) : "Storefront crawl skipped";
     }
   }
 
@@ -233,12 +243,13 @@ export async function runFullShopAccessibilityAudit(input: {
       passwordProtectedFallback,
       sha256Digest,
       status: "COMPLETED",
+      errorMessage: crawlErrorMsg,
       completedAt: new Date(),
     },
   });
 
-  // Persist findings & auto-generate initial deterministic Liquid patches for top theme code violations
-  const themeFileLookup = new Map(themeFiles.map((f) => [f.filename, f.content]));
+  // Persist findings & auto-generate cumulative deterministic Liquid patches per file
+  const workingThemeSourceByFile = new Map(themeFiles.map((f) => [f.filename, f.content]));
   let autoPatchesCreated = 0;
 
   for (const f of blameReport.attributedFindings) {
@@ -277,8 +288,11 @@ export async function runFullShopAccessibilityAudit(input: {
     });
 
     if (f.sourceType === "THEME_CODE" && autoPatchesCreated < 6) {
-      const sourceText = themeFileLookup.get(f.targetPath) ?? f.htmlSnippet;
+      const sourceText = workingThemeSourceByFile.get(f.targetPath) ?? f.htmlSnippet;
       const patch = generateLiquidPatch(f, sourceText);
+      if (workingThemeSourceByFile.has(f.targetPath)) {
+        workingThemeSourceByFile.set(f.targetPath, patch.patchedCode);
+      }
       await db.liquidPatchArtifact.create({
         data: {
           shop: input.shop,
@@ -352,12 +366,13 @@ async function dispatchScaleDriftWebhookIfConfigured(
     const webhookUrl = settings.driftWebhookUrl?.trim() ?? "";
     if (!webhookUrl.toLowerCase().startsWith("https://")) return false;
 
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: summaryText, shop, ...detail }),
-      signal: AbortSignal.timeout(4000),
-    });
+    const validated = await validateExternalHttpsWebhookUrl(webhookUrl);
+    await postHttpsJsonPinned(
+      validated.url,
+      validated.pinnedIp,
+      JSON.stringify({ text: summaryText, shop, ...detail }),
+      4000,
+    );
     return true;
   } catch {
     return false;

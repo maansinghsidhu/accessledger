@@ -1,9 +1,19 @@
+import { createHash } from "node:crypto";
 import { db } from "~/db.server";
 import { classifyAltTextQuality } from "~/engine/piiScrubber";
 import { computeMediaContentHash } from "./ai.server";
 import { runFullShopAccessibilityAudit } from "./auditOrchestrator.server";
 import { getOrCreateShopSettings } from "./billing.server";
 import { createPublicPortalLink } from "./portal.server";
+
+function escapeXmlText(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
 
 function buildProductIllustrationDataUri(opts: {
   bg1: string;
@@ -12,6 +22,8 @@ function buildProductIllustrationDataUri(opts: {
   label: string;
   code: string;
 }): string {
+  const safeLabel = escapeXmlText(opts.label);
+  const safeCode = escapeXmlText(opts.code);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
     <defs>
       <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
@@ -22,8 +34,8 @@ function buildProductIllustrationDataUri(opts: {
     <rect width="480" height="360" rx="18" fill="url(#g)"/>
     <circle cx="240" cy="152" r="78" fill="${opts.accent}" fill-opacity="0.18" stroke="${opts.accent}" stroke-width="3"/>
     <rect x="184" y="102" width="112" height="100" rx="16" fill="${opts.accent}" fill-opacity="0.82"/>
-    <text x="240" y="276" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="20" font-weight="700" fill="#0f172a">${opts.label}</text>
-    <text x="240" y="304" text-anchor="middle" font-family="monospace" font-size="13" fill="#475569">${opts.code}</text>
+    <text x="240" y="276" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="20" font-weight="700" fill="#0f172a">${safeLabel}</text>
+    <text x="240" y="304" text-anchor="middle" font-family="monospace" font-size="13" fill="#475569">${safeCode}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -41,6 +53,7 @@ export async function seedDemoDataset(shop: string): Promise<{
   await db.auditRun.deleteMany({ where: { shop } });
   await db.liquidPatchArtifact.deleteMany({ where: { shop } });
   await db.vendorEscalationTicket.deleteMany({ where: { shop } });
+  await db.mediaAltSnapshot.deleteMany({ where: { shop } });
   await db.accessibilityDriftEvent.deleteMany({ where: { shop } });
   await db.accessibilityFeedbackTicket.deleteMany({ where: { shop, intakeChannel: "DEMO_SEED" } });
   await db.publicPortalLink.deleteMany({ where: { shop } });
@@ -356,6 +369,7 @@ export async function seedDemoDataset(shop: string): Promise<{
         lastSyncedAt: item.syncStatus === "SYNCED_TO_SHOPIFY" ? new Date() : null,
       },
       update: {
+        imageUrl: item.imageUrl,
         currentShopifyAlt: item.currentShopifyAlt,
         altIssueType: quality,
         suggestedAlt: item.suggestedAlt,
@@ -380,11 +394,15 @@ export async function seedDemoDataset(shop: string): Promise<{
     }
   }
 
-  // Seed 2 realistic EAA Consumer Barrier Feedback tickets (1 Open, 1 Remediated)
+  // Seed 2 realistic EAA Consumer Barrier Feedback tickets with shop-scoped deterministic reference codes (zero multi-tenant P2002 collision)
+  const shopHash = createHash("sha256").update(shop.toLowerCase()).digest("hex").toUpperCase();
+  const refOpen = `EAA-2026-${shopHash.slice(0, 6)}`;
+  const refClosed = `EAA-2026-${shopHash.slice(6, 12)}`;
+
   await db.accessibilityFeedbackTicket.create({
     data: {
       shop,
-      referenceCode: "EAA-2026-8419B2",
+      referenceCode: refOpen,
       intakeChannel: "DEMO_SEED",
       locale: "de",
       pagePath: "/products/double-faced-cashmere-overcoat",
@@ -400,7 +418,7 @@ export async function seedDemoDataset(shop: string): Promise<{
   await db.accessibilityFeedbackTicket.create({
     data: {
       shop,
-      referenceCode: "EAA-2026-3091C4",
+      referenceCode: refClosed,
       intakeChannel: "DEMO_SEED",
       locale: "fr",
       pagePath: "/collections/knitwear",

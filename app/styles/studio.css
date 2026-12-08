@@ -19,6 +19,11 @@
   --al-obsidian: #0b1120;
 }
 
+ui-nav-menu,
+s-app-nav {
+  display: none !important;
+}
+
 .al-hero-studio {
   background: linear-gradient(135deg, #071927 0%, #0d2842 54%, #064e3b 100%);
   color: #f8fafc;

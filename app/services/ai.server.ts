@@ -2,10 +2,16 @@ import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
 import type { ProductMediaAltItem } from "@prisma/client";
 import { db } from "~/db.server";
-import { generateLiquidPatch } from "~/engine/patchGenerator";
+import {
+  buildPatchFromModifiedCode,
+  generateLiquidPatch,
+} from "~/engine/patchGenerator";
 import { classifyAltTextQuality } from "~/engine/piiScrubber";
 import type { EngineFinding, GeneratedPatch } from "~/engine/types";
-import { reserveAiPatchQuota } from "./billing.server";
+import {
+  assertAiGenerationAllowance,
+  reserveAiPatchQuota,
+} from "./billing.server";
 
 export const MAX_AI_ALT_BATCH = 20;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -252,6 +258,8 @@ export async function generateAltTextBatchWithAi(input: {
     return { results, cacheHits, aiCalls };
   }
 
+  await assertAiGenerationAllowance(input.shop, uncachedItems.length);
+
   // Attempt single batched Vertex AI Gemini call when configured; fall back deterministically otherwise
   let aiMap: Map<
     string,
@@ -455,13 +463,19 @@ ${input.originalSource}`,
         rationale?: string;
       };
       if (parsed.patchedCode && parsed.patchedCode.trim().length > 0 && parsed.patchedCode !== input.originalSource) {
-        const rebuilt = generateLiquidPatch(input.finding, input.originalSource);
-        finalPatch = {
-          ...rebuilt,
+        const targetFilename = input.finding.targetPath.startsWith("/")
+          ? `snippets/accessledger-override-${input.finding.ruleId}.liquid`
+          : input.finding.targetPath;
+        finalPatch = buildPatchFromModifiedCode({
+          targetFilename,
+          ruleId: input.finding.ruleId,
+          wcagCriterion: input.finding.wcagCriterion,
+          en301549Clause: input.finding.en301549Clause,
+          originalCode: input.originalSource,
           patchedCode: parsed.patchedCode,
-          rationale: parsed.rationale || rebuilt.rationale,
+          rationale: parsed.rationale || deterministic.rationale,
           generationSource: "VERTEX_GEMINI",
-        };
+        });
       }
     } catch {
       finalPatch = deterministic;

@@ -35,30 +35,60 @@ function isBlockedIpv4(ipv4: string): boolean {
   return false;
 }
 
-function extractMappedIpv4FromIpv6(normalizedV6: string): string | null {
-  // Dotted form ::ffff:169.254.169.254
-  const dottedMatch = normalizedV6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-  if (dottedMatch) {
-    return dottedMatch[1];
+function hextetsToIpv4(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+/**
+ * Parses any RFC 4291 IPv6 literal (including "::" compression and trailing dotted IPv4)
+ * into 8 canonical 16-bit integers (0..0xffff), or returns null if malformed.
+ */
+function parseIpv6Hextets(rawIpv6: string): number[] | null {
+  let addr = rawIpv6.trim().toLowerCase();
+
+  // Convert trailing dotted IPv4 (e.g. ::ffff:127.0.0.1 or 64:ff9b::169.254.169.254) into two hex groups
+  const lastColon = addr.lastIndexOf(":");
+  if (lastColon >= 0 && addr.slice(lastColon + 1).includes(".")) {
+    const v4Part = addr.slice(lastColon + 1);
+    const octets = v4Part.split(".").map((n) => Number(n));
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hiHex = ((octets[0] << 8) | octets[1]).toString(16);
+    const loHex = ((octets[2] << 8) | octets[3]).toString(16);
+    addr = `${addr.slice(0, lastColon)}:${hiHex}:${loHex}`;
   }
-  // Hex form ::ffff:a9fe:a9fe
-  const hexMatch = normalizedV6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-  if (hexMatch) {
-    const high = parseInt(hexMatch[1], 16);
-    const low = parseInt(hexMatch[2], 16);
-    return `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`;
+
+  const doubleColonParts = addr.split("::");
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const nums: number[] = [];
+    for (const tok of tokens) {
+      if (!/^[0-9a-f]{1,4}$/i.test(tok)) return null;
+      nums.push(parseInt(tok, 16));
+    }
+    return nums;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSide(doubleColonParts[0]);
+    return groups && groups.length === 8 ? groups : null;
   }
-  return null;
+
+  const left = parseSide(doubleColonParts[0]);
+  const right = parseSide(doubleColonParts[1]);
+  if (!left || !right || left.length + right.length >= 8) return null;
+
+  const zeroPad = new Array<number>(8 - left.length - right.length).fill(0);
+  return [...left, ...zeroPad, ...right];
 }
 
 export function isBlockedIpAddress(rawIp: string): boolean {
   const ip = rawIp.trim().replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
   if (!ip) return true;
-
-  const mappedV4 = extractMappedIpv4FromIpv6(ip);
-  if (mappedV4) {
-    return isBlockedIpv4(mappedV4);
-  }
 
   const version = net.isIP(ip);
   if (version === 4) {
@@ -68,13 +98,51 @@ export function isBlockedIpAddress(rawIp: string): boolean {
     return true;
   }
 
-  if (ip === "::" || ip === "::1") return true;
-  if (ip.startsWith("fc") || ip.startsWith("fd")) return true; // fc00::/7 Unique Local
-  if (ip.startsWith("fe8") || ip.startsWith("fe9") || ip.startsWith("fea") || ip.startsWith("feb")) {
-    return true; // fe80::/10 Link-Local
+  const h = parseIpv6Hextets(ip);
+  if (!h || h.length !== 8) return true;
+
+  // Unspecified :: (all zeros)
+  if (h.every((x) => x === 0)) return true;
+
+  // Loopback ::1
+  if (h.slice(0, 7).every((x) => x === 0) && h[7] === 1) return true;
+
+  // IPv4-mapped ::ffff:w.x.y.z (0:0:0:0:0:ffff:hi:lo)
+  if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0xffff) {
+    return isBlockedIpv4(hextetsToIpv4(h[6], h[7]));
   }
-  if (ip.startsWith("ff")) return true; // ff00::/8 Multicast
-  if (ip.startsWith("2001:db8")) return true; // Documentation prefix
+
+  // IPv4-compatible ::w.x.y.z (0:0:0:0:0:0:hi:lo where hi/lo != 0,1)
+  if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) {
+    return isBlockedIpv4(hextetsToIpv4(h[6], h[7]));
+  }
+
+  // IPv4-translated ::ffff:0:w.x.y.z (0:0:0:0:ffff:0:hi:lo)
+  if (h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0xffff && h[5] === 0) {
+    return isBlockedIpv4(hextetsToIpv4(h[6], h[7]));
+  }
+
+  // NAT64 well-known prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48
+  if (h[0] === 0x0064 && h[1] === 0xff9b) {
+    return isBlockedIpv4(hextetsToIpv4(h[6], h[7]));
+  }
+
+  // 6to4 prefix 2002::/16 embeds IPv4 in h[1], h[2]
+  if (h[0] === 0x2002) {
+    return isBlockedIpv4(hextetsToIpv4(h[1], h[2]));
+  }
+
+  // Unique Local fc00::/7
+  if ((h[0] & 0xfe00) === 0xfc00) return true;
+
+  // Link-Local fe80::/10
+  if ((h[0] & 0xffc0) === 0xfe80) return true;
+
+  // Multicast ff00::/8
+  if ((h[0] & 0xff00) === 0xff00) return true;
+
+  // Documentation 2001:db8::/32
+  if (h[0] === 0x2001 && h[1] === 0x0db8) return true;
 
   return false;
 }
@@ -99,7 +167,6 @@ export function isForbiddenHostname(hostname: string): boolean {
     return true;
   }
   if (net.isIP(lower.replace(/^\[|\]$/g, "")) !== 0) {
-    // Storefront domains must be verified DNS hostnames, never raw IP literals
     return true;
   }
   return false;
@@ -167,5 +234,53 @@ export async function validateCrawlTargetUrl(
     url: parsed,
     pinnedIp: ips[0],
     allResolvedIps: ips,
+  };
+}
+
+export async function validateExternalHttpsWebhookUrl(
+  rawUrl: string,
+  resolveIps: (hostname: string) => Promise<string[]> = defaultResolveHostIps,
+): Promise<{ url: URL; pinnedIp: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new SsrfBlockedError("Webhook URL is malformed.", "INVALID_WEBHOOK_URL");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new SsrfBlockedError("Outbound webhook URL must use HTTPS.", "NON_HTTPS_WEBHOOK");
+  }
+
+  if (parsed.port !== "" && parsed.port !== "443") {
+    throw new SsrfBlockedError("Outbound webhook URL must use port 443.", "NON_443_WEBHOOK_PORT");
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new SsrfBlockedError("Webhook URL credentials are forbidden.", "URL_CREDENTIALS_BLOCKED");
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (isForbiddenHostname(host)) {
+    throw new SsrfBlockedError(`Webhook hostname "${host}" is forbidden.`, "FORBIDDEN_HOSTNAME");
+  }
+
+  const ips = await resolveIps(host);
+  if (!ips || ips.length === 0) {
+    throw new SsrfBlockedError(`Unable to resolve DNS for webhook host "${host}".`, "DNS_EMPTY");
+  }
+
+  for (const ip of ips) {
+    if (isBlockedIpAddress(ip)) {
+      throw new SsrfBlockedError(
+        `Webhook host "${host}" resolves to a private or reserved IP ("${ip}").`,
+        "PRIVATE_IP_BLOCKED",
+      );
+    }
+  }
+
+  return {
+    url: parsed,
+    pinnedIp: ips[0],
   };
 }

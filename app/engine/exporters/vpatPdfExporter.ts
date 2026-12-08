@@ -28,6 +28,7 @@ export interface GenerateVpatPdfInput {
   };
   findings: VpatFindingRow[];
   isWatermarked: boolean;
+  hasCompletedAudit?: boolean;
   generatedAt?: Date;
 }
 
@@ -192,19 +193,27 @@ export async function generateVpatPdf(input: GenerateVpatPdfInput): Promise<{
       y -= 20;
     }
 
+    const isEvaluated = input.hasCompletedAudit !== false;
     const matching = input.findings.filter((f) => f.wcagCriterion === crit.wcag);
-    const openTheme = matching.filter((f) => f.sourceType === "THEME_CODE" && f.status === "OPEN");
-    const appOnly = matching.length > 0 && openTheme.length === 0 && matching.some((f) => f.sourceType === "THIRD_PARTY_APP");
+    const unresolvedTheme = matching.filter(
+      (f) => f.sourceType === "THEME_CODE" && f.status !== "RESOLVED",
+    );
+    const appOnly =
+      matching.length > 0 &&
+      unresolvedTheme.length === 0 &&
+      matching.some((f) => f.sourceType === "THIRD_PARTY_APP");
 
-    const statusLabel =
-      matching.length === 0
+    const statusLabel = !isEvaluated
+      ? "Not Evaluated"
+      : matching.length === 0
         ? "Supports"
         : appOnly
           ? "Supports (3rd-Party Exc.)"
           : "Partially Supports";
 
-    const originNote =
-      matching.length === 0
+    const originNote = !isEvaluated
+      ? "Initial Audit Pending"
+      : matching.length === 0
         ? "Verified Clean"
         : appOnly
           ? "3rd-Party Vendor"
@@ -217,7 +226,11 @@ export async function generateVpatPdf(input: GenerateVpatPdfInput): Promise<{
       y,
       size: 8.5,
       font: fontBold,
-      color: matching.length === 0 ? rgb(0.02, 0.47, 0.34) : rgb(0.7, 0.33, 0.04),
+      color: !isEvaluated
+        ? rgb(0.38, 0.45, 0.54)
+        : matching.length === 0
+          ? rgb(0.02, 0.47, 0.34)
+          : rgb(0.7, 0.33, 0.04),
     });
     currentPage.drawText(toPdfSafeText(originNote), { x: 475, y, size: 8.5, font: fontRegular });
     y -= 18;
@@ -236,7 +249,17 @@ export async function generateVpatPdf(input: GenerateVpatPdfInput): Promise<{
   });
 
   let ay = 720;
-  if (input.findings.length === 0) {
+  if (input.hasCompletedAudit === false) {
+    appendixPage.drawText(
+      "Initial Audit Pending - run a Storefront & Theme Audit to populate WCAG 2.2 AA / EN 301 549 findings.",
+      {
+        x: 40,
+        y: ay,
+        size: 10,
+        font: fontRegular,
+      },
+    );
+  } else if (input.findings.length === 0) {
     appendixPage.drawText("Zero open WCAG 2.2 AA / EN 301 549 findings recorded in this audit snapshot.", {
       x: 40,
       y: ay,

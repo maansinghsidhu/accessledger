@@ -30,6 +30,7 @@ import {
   assertExportEntitled,
   getShopEntitlements,
 } from "~/services/billing.server";
+import { resolvePublicOrigin } from "~/services/security.server";
 import { authenticate } from "~/shopify.server";
 
 async function handleVaultBinaryDownload(
@@ -55,6 +56,7 @@ async function handleVaultBinaryDownload(
 
   if (format === "VPAT_PREVIEW_PDF" || format === "VPAT_EN301549_PDF") {
     const isWatermarked = format === "VPAT_PREVIEW_PDF";
+    const hasCompletedAudit = Boolean(latestRun || settings?.latestAuditedAt);
     const { pdfBytes, sha256Hash } = await generateVpatPdf({
       shopDomain: shop,
       companyLegalName: legalName,
@@ -63,10 +65,10 @@ async function handleVaultBinaryDownload(
       themeNativeScore: latestRun?.themeNativeScore ?? settings?.latestThemeScore ?? 0,
       appAdjustedDrag: latestRun?.appAdjustedDrag ?? settings?.latestAppDragPoints ?? 0,
       pourScores: {
-        perceivable: latestRun?.pourPerceivable ?? 85,
-        operable: latestRun?.pourOperable ?? 82,
-        understandable: latestRun?.pourUnderstandable ?? 90,
-        robust: latestRun?.pourRobust ?? 80,
+        perceivable: latestRun?.pourPerceivable ?? 0,
+        operable: latestRun?.pourOperable ?? 0,
+        understandable: latestRun?.pourUnderstandable ?? 0,
+        robust: latestRun?.pourRobust ?? 0,
       },
       findings: findings.map((f) => ({
         wcagCriterion: f.wcagCriterion,
@@ -79,6 +81,7 @@ async function handleVaultBinaryDownload(
         status: f.status,
       })),
       isWatermarked,
+      hasCompletedAudit,
     });
 
     await db.complianceExport.create({
@@ -237,7 +240,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   if (downloadFormat) {
     try {
-      return await handleVaultBinaryDownload(shop, downloadFormat, url.origin);
+      return await handleVaultBinaryDownload(shop, downloadFormat, resolvePublicOrigin(request));
     } catch (err) {
       if (err instanceof BillingQuotaError) {
         return new Response(err.message, { status: err.status });

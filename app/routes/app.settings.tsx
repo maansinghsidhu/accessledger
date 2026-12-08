@@ -16,18 +16,30 @@ import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { useActionData, useLoaderData, useNavigation, useSubmit } from "react-router";
 import { db } from "~/db.server";
+import { SsrfBlockedError, validateExternalHttpsWebhookUrl } from "~/engine/ssrfGuard";
 import {
   PLAN_LIMITS,
   type PlanTier,
   getShopEntitlements,
   resolveBillingTestMode,
+  syncSubscriptionTier,
 } from "~/services/billing.server";
 import { seedDemoDataset } from "~/services/demoSeeder.server";
+import { resolvePublicOrigin } from "~/services/security.server";
 import { PLAN_NAMES, authenticate } from "~/shopify.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session, admin } = await authenticate.admin(request);
   const shop = session.shop;
+
+  const url = new URL(request.url);
+  if (url.searchParams.has("charge_id")) {
+    try {
+      await syncSubscriptionTier(shop, admin);
+    } catch {
+      // Non-fatal in local/test environments
+    }
+  }
 
   const monthStart = new Date();
   monthStart.setUTCDate(1);
@@ -89,11 +101,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       : 14;
     const driftWebhookUrl = String(fd.get("driftWebhookUrl") ?? "").trim() || null;
 
-    if (driftWebhookUrl && !/^https:\/\/.+/i.test(driftWebhookUrl)) {
-      return {
-        ok: false,
-        message: "Outbound Drift Alert Webhook URL must begin with https://.",
-      };
+    if (driftWebhookUrl) {
+      try {
+        await validateExternalHttpsWebhookUrl(driftWebhookUrl);
+      } catch (err) {
+        return {
+          ok: false,
+          message:
+            err instanceof SsrfBlockedError
+              ? err.message
+              : "Outbound Drift Alert Webhook URL must be a valid public HTTPS endpoint.",
+        };
+      }
     }
 
     await db.shopSettings.update({
@@ -139,7 +158,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
           : PLAN_NAMES.STARTER;
 
     const isTest = await resolveBillingTestMode(admin);
-    const appUrl = process.env.SHOPIFY_APP_URL || new URL(request.url).origin;
+    const appUrl = resolvePublicOrigin(request);
 
     await billing.request({
       plan: planName,

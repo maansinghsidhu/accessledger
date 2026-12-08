@@ -490,21 +490,21 @@ export function attributeFindingsAndScore(input: {
     }
   }
 
-  // Diminishing-returns curve so large pages remain meaningfully differentiated (12..100)
+  // Diminishing-returns curve calibrated so enterprise multi-rule pages differentiate Native Theme vs 3rd-Party Drag clearly
   const computeCurvedScore = (penalty: number): number => {
     if (penalty <= 0) return 100;
-    return clampScore(100 - Math.round(88 * (1 - Math.exp(-penalty / 48))));
+    return clampScore(100 - Math.round(74 * (1 - Math.exp(-penalty / 145))));
   };
 
   const themeNativeScore = computeCurvedScore(themePenalty);
-  const overallScore = Math.min(themeNativeScore, computeCurvedScore(themePenalty + appPenalty));
+  const overallScore = Math.min(themeNativeScore, computeCurvedScore(themePenalty + appPenalty * 1.45));
   const appAdjustedDrag = Math.max(0, themeNativeScore - overallScore);
 
   const pourScores = {
-    perceivable: computeCurvedScore(pourPenalty.PERCEIVABLE * 1.4),
-    operable: computeCurvedScore(pourPenalty.OPERABLE * 1.4),
-    understandable: computeCurvedScore(pourPenalty.UNDERSTANDABLE * 1.4),
-    robust: computeCurvedScore(pourPenalty.ROBUST * 1.4),
+    perceivable: computeCurvedScore(pourPenalty.PERCEIVABLE * 1.15),
+    operable: computeCurvedScore(pourPenalty.OPERABLE * 1.15),
+    understandable: computeCurvedScore(pourPenalty.UNDERSTANDABLE * 1.15),
+    robust: computeCurvedScore(pourPenalty.ROBUST * 1.15),
   };
 
   // 4. Generate Ready-to-Send Vendor Escalation Tickets per attributed app

@@ -14,11 +14,16 @@ import {
 import { useMemo, useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Link, useActionData, useLoaderData, useNavigation, useSubmit } from "react-router";
+import { codeToHtml } from "shiki";
 import { ContrastSwatchLab } from "~/components/ContrastSwatchLab";
 import { db } from "~/db.server";
 import type { EngineFinding } from "~/engine/types";
 import { refineLiquidPatchWithAi } from "~/services/ai.server";
-import { runFullShopAccessibilityAudit } from "~/services/auditOrchestrator.server";
+import {
+  fetchActiveThemeFilesViaGraphql,
+  loadLocalDawnFallbackFixtures,
+  runFullShopAccessibilityAudit,
+} from "~/services/auditOrchestrator.server";
 import { BillingQuotaError } from "~/services/billing.server";
 import { seedDemoDataset } from "~/services/demoSeeder.server";
 import { authenticate } from "~/shopify.server";
@@ -39,6 +44,21 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       })
     : [];
 
+  const highlightedFindings = await Promise.all(
+    findings.map(async (f) => {
+      let shikiHtml: string | null = null;
+      try {
+        shikiHtml = await codeToHtml(f.htmlSnippet, {
+          lang: f.targetPath.endsWith(".css") ? "css" : "html",
+          theme: "github-dark",
+        });
+      } catch {
+        shikiHtml = null;
+      }
+      return { f, shikiHtml };
+    }),
+  );
+
   return {
     latestRun: latestRun
       ? {
@@ -51,7 +71,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
           passwordProtectedFallback: latestRun.passwordProtectedFallback,
         }
       : null,
-    findings: findings.map((f) => ({
+    findings: highlightedFindings.map(({ f, shikiHtml }) => ({
       id: f.id,
       stage: f.stage,
       detectionMethod: f.detectionMethod,
@@ -69,6 +89,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       columnNumber: f.columnNumber,
       cssSelector: f.cssSelector,
       htmlSnippet: f.htmlSnippet,
+      shikiHtml,
       foregroundHex: f.foregroundHex,
       backgroundHex: f.backgroundHex,
       measuredContrastRatio: f.measuredContrastRatio,
@@ -129,10 +150,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         remediationHint: finding.remediationHint,
       };
 
+      let fullOriginalSource = finding.htmlSnippet;
+      if (!finding.targetPath.startsWith("/")) {
+        const fetched = await fetchActiveThemeFilesViaGraphql(admin).catch(() => ({ files: [] }));
+        const matchedLive = fetched.files.find((tf) => tf.filename === finding.targetPath);
+        if (matchedLive) {
+          fullOriginalSource = matchedLive.content;
+        } else {
+          const matchedDawn = loadLocalDawnFallbackFixtures().find(
+            (tf) => tf.filename === finding.targetPath,
+          );
+          if (matchedDawn) fullOriginalSource = matchedDawn.content;
+        }
+      }
+
       await refineLiquidPatchWithAi({
         shop,
         finding: engineFinding,
-        originalSource: finding.htmlSnippet,
+        originalSource: fullOriginalSource,
         findingId: finding.id,
       });
 
@@ -391,7 +426,11 @@ export default function ThemeAndStoreAuditWorkbench() {
                             /* Selector: {activeFinding.cssSelector} */
                           </div>
                         ) : null}
-                        <code>{activeFinding.htmlSnippet}</code>
+                        {activeFinding.shikiHtml ? (
+                          <div dangerouslySetInnerHTML={{ __html: activeFinding.shikiHtml }} />
+                        ) : (
+                          <code>{activeFinding.htmlSnippet}</code>
+                        )}
                       </div>
                     </div>
 
