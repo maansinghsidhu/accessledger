@@ -93,7 +93,7 @@ export default function ThirdPartyAppBlameRoute() {
     setDownloadErr(null);
     const ext = fmt === "VENDOR_ESCALATION_PACK_CSV" ? "csv" : "md";
     const res = await triggerAuthenticatedDownload(
-      `/app/vault?download=${fmt}`,
+      `/api/vault-export?download=${fmt}`,
       `AccessLedger-Vendor-Escalation-Pack.${ext}`,
     );
     if (!res.ok) {

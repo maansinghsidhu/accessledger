@@ -73,7 +73,7 @@ export default function LiquidPatchLabRoute() {
     filename: string,
   ) => {
     setDownloadErr(null);
-    const res = await triggerAuthenticatedDownload(`/app/vault?download=${fmt}`, filename);
+    const res = await triggerAuthenticatedDownload(`/api/vault-export?download=${fmt}`, filename);
     if (!res.ok) {
       setDownloadErr(
         res.error ??

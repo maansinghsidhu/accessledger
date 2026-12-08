@@ -222,7 +222,7 @@ export default function AiAltTextStudioRoute() {
           onAction: async () => {
             setExportErr(null);
             const res = await triggerAuthenticatedDownload(
-              "/app/vault?download=CATALOG_ALT_WCAG_CSV",
+              "/api/vault-export?download=CATALOG_ALT_WCAG_CSV",
               "AccessLedger-Catalog-Alt-WCAG.csv",
             );
             if (!res.ok) setExportErr(res.error ?? "Upgrade to Growth ($79/mo) for CSV exports.");
