@@ -1,6 +1,7 @@
 # AccessLedger Shopify App Configuration
 # https://shopify.dev/docs/apps/tools/cli/configuration
 
+client_id = "0d1cb3d290c33e502776d9e5c8a84c14"
 name = "AccessLedger"
 application_url = "https://accessledger-663985572040.us-central1.run.app"
 embedded = true
@@ -10,7 +11,7 @@ automatically_update_urls_on_dev = true
 
 [access_scopes]
 # Strict minimal scopes: zero read_orders, zero read_customers, zero write_themes
-scopes = "read_products,write_products,read_themes,read_content"
+scopes = "read_products,write_products,read_themes,read_content,write_app_proxy"
 
 [auth]
 redirect_urls = [

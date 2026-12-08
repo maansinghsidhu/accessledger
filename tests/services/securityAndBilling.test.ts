@@ -41,7 +41,7 @@ describe("security.server & billing.server — Timing-Safe HMAC & 4 Conversion L
     const params = new URLSearchParams({
       shop: TEST_SHOP,
       path_prefix: "/apps/accessledger",
-      timestamp: "1796688000",
+      timestamp: String(Math.floor(Date.now() / 1000)),
       logged_in_customer_id: "",
       lang: "de",
     });

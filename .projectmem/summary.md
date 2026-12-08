@@ -17,26 +17,26 @@ AccessLedger is a zero-overlay, code-level WCAG 2.2 AA & EU Accessibility Act (E
 - New feature: feat: add billing locks, SSRF crawler, Vertex AI caching, GraphQL alt sync/rollback, and portals [app/services/ai.server.ts]
 
 ## Key files
-- `app/db.server.ts`
-- `.github/dependabot.yml`
-- `app/entry.server.tsx`
-- `app/root.tsx`
-- `CLAUDE.md`
-- `AGENTS.md`
-- `app/engine/liquidAstEngine.ts`
 - `app/engine/appBlameEngine.ts`
 - `app/engine/exporters/vpatPdfExporter.ts`
 - `app/engine/eaaTranslations.ts`
+- `app/root.tsx`
+- `app/entry.server.tsx`
+- `CLAUDE.md`
+- `app/db.server.ts`
+- `AGENTS.md`
+- `.github/dependabot.yml`
 - `app/engine/exporters/eaaStatementPdfExporter.ts`
-- `app/engine/exporters/catalogAltCsvExporter.ts`
-- `app/engine/contrastEngine.ts`
 - `app/engine/exporters/vendorEscalationExporter.ts`
 - `app/engine/domAuditEngine.ts`
 - `app/engine/exporters/csvSafety.ts`
-- `app/services/crawler.server.ts`
+- `app/engine/liquidAstEngine.ts`
+- `app/engine/exporters/catalogAltCsvExporter.ts`
+- `app/engine/contrastEngine.ts`
+- `app/services/altTextSync.server.ts`
 - `tests/services/aiAndAltSync.test.ts`
 - `app/services/ai.server.ts`
-- `app/services/altTextSync.server.ts`
+- `app/services/demoSeeder.server.ts`
 
 ## Open questions
 - None logged yet.

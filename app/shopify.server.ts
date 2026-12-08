@@ -24,6 +24,7 @@ export const DEFAULT_SCOPES = [
   "write_products",
   "read_themes",
   "read_content",
+  "write_app_proxy",
 ];
 
 const parsedScopes = (process.env.SCOPES ?? "")

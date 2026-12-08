@@ -26,7 +26,7 @@
 
 ## Security & Zero-PII Guarantees
 
-- **Minimal OAuth Scopes:** `read_products,write_products,read_themes,read_content` (**zero** `read_orders`, **zero** `read_customers`, **zero** `write_themes`).
+- **Minimal OAuth Scopes:** `read_products,write_products,read_themes,read_content,write_app_proxy` (**zero** `read_orders`, **zero** `read_customers`, **zero** `write_themes`).
 - **SSRF & DNS-Rebinding Defense:** Allowlists only `<shop>.myshopify.com` and verified Shopify GraphQL shop domains over HTTPS port `443`, blocks all loopback/RFC1918/link-local (`169.254.0.0/16`)/CGNAT/IPv6-private/IPv4-mapped-IPv6 ranges on initial connect and every manual redirect hop, pins socket DNS lookup IPs, and disables external fetching inside `JSDOM`.
 - **Constant-Time HMAC Verification:** All GDPR/operational webhooks and App Proxy requests verify `crypto.timingSafeEqual` SHA-256 signatures.
 
